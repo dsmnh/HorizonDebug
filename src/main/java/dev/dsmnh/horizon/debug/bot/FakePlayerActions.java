@@ -395,7 +395,7 @@ public final class FakePlayerActions {
      * 直接调用会 NoSuchMethodError，因此按「先找返回 IChatComponent 的无参方法、
      * 再找 IChatComponent 字段」的顺序反射。
      */
-    private static IChatComponent chatOf(Object packet) {
+    static IChatComponent chatText(Object packet) {
         Class<?> type = packet.getClass();
         try {
             java.lang.reflect.Method[] methods = type.getMethods();
@@ -425,7 +425,7 @@ public final class FakePlayerActions {
         return null;
     }
 
-    /** 取走假玩家出站队列里的聊天包，返回其中的纯文本行 */
+    /** 取走假玩家出站队列里的聊天包，返回其中的纯文本行（判读用途见 {@link FakePlayerFactory#takeChat}） */
     private static List<String> drainChat(FakePlayerFactory.Bot bot) {
         List<String> lines = new ArrayList<String>();
         int guard = 0;
@@ -438,7 +438,7 @@ public final class FakePlayerActions {
             }
             if (packet == null) break;
             if (!(packet instanceof S02PacketChat)) continue;
-            IChatComponent component = chatOf(packet);
+            IChatComponent component = chatText(packet);
             if (component == null) continue;
             lines.add(component.getUnformattedText());
         }

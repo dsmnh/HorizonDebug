@@ -9,9 +9,13 @@ import net.minecraft.network.EnumConnectionState;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.network.play.client.C01PacketChatMessage;
+import net.minecraft.network.play.server.S02PacketChat;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.management.ItemInWorldManager;
 import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatStyle;
+import net.minecraft.util.IChatComponent;
+import net.minecraft.event.ClickEvent;
 import net.minecraft.world.WorldServer;
 
 import java.nio.charset.StandardCharsets;
@@ -95,11 +99,19 @@ public final class FakePlayerFactory {
             this.channel = channel;
         }
 
-        /** 丢弃积压的出站包（假玩家不会真正发送，留着只会占内存） */
+        /** 排空积压的出站包（假玩家不会真正发送，留着只会占内存）；其中的聊天包转存到判读缓冲 */
         public int drain() {
             int n = 0;
-            while (channel.readOutbound() != null) {
+            while (true) {
+                Object packet;
+                try {
+                    packet = channel.readOutbound();
+                } catch (Throwable t) {
+                    break;
+                }
+                if (packet == null) break;
                 n++;
+                record(this, packet);
                 if (n > 20000) break;
             }
             return n;
@@ -246,6 +258,104 @@ public final class FakePlayerFactory {
         return out;
     }
 
+    /** 判读用聊天缓冲上限：超出后丢弃最早的一行，避免长时间运行堆积 */
+    private static final int MAX_CHAT_LINES = 200;
+
+    /** 判读用聊天缓冲：出站队列里未被取走的聊天包在此留存，供调试 API 回读 */
+    private static final ConcurrentLinkedQueue<String> CHAT_STREAM = new ConcurrentLinkedQueue<String>();
+
+    /**
+     * 把出站聊天包转成「发送者 &gt; 正文」记入判读缓冲。
+     *
+     * <p>假玩家没有真实连接，服务端下发的聊天包只会躺在本机队列里；本方法在排空队列时
+     * 顺手留存文本，使调试 API 能够回读「某个玩家收到了什么」，例如密集掉落物提醒。
+     */
+    static void record(Bot bot, Object packet) {
+        if (packet instanceof S02PacketChat) {
+            IChatComponent component = FakePlayerActions.chatText(packet);
+            if (component != null) {
+                StringBuilder sb = new StringBuilder(component.getUnformattedText());
+                appendClicks(component, sb);
+                CHAT_STREAM.add(bot.name + " > " + sb);
+                while (CHAT_STREAM.size() > MAX_CHAT_LINES) CHAT_STREAM.poll();
+                return;
+            }
+        }
+        String bungee = bungeeComponents(packet);
+        if (bungee == null) return;
+        CHAT_STREAM.add(bot.name + " > " + bungee);
+        while (CHAT_STREAM.size() > MAX_CHAT_LINES) CHAT_STREAM.poll();
+    }
+
+    /**
+     * 读取插件用 {@code player.spigot().sendMessage(...)} 下发的组件包。
+     *
+     * <p>该路径产生的包不是 {@link S02PacketChat}，而是携带 {@code components} 字段的变体，
+     * 因此按字段名反射取组件数组并用 bungee 序列化器转成 JSON —— 悬浮窗按钮的
+     * {@code clickEvent} 与 {@code hoverEvent} 都在这份 JSON 里，便于判读。
+     */
+    private static String bungeeComponents(Object packet) {
+        try {
+            java.lang.reflect.Field[] fields = packet.getClass().getDeclaredFields();
+            Object value = null;
+            for (int i = 0; i < fields.length; i++) {
+                Class<?> type = fields[i].getType();
+                if (!type.isArray()) continue;
+                if (!"net.md_5.bungee.api.chat.BaseComponent".equals(type.getComponentType().getName())) continue;
+                fields[i].setAccessible(true);
+                value = fields[i].get(packet);
+                if (value != null) break;
+            }
+            if (value == null) return null;
+            Class<?> serializer = Class.forName("net.md_5.bungee.chat.ComponentSerializer");
+            java.lang.reflect.Method[] methods = serializer.getMethods();
+            for (int i = 0; i < methods.length; i++) {
+                java.lang.reflect.Method m = methods[i];
+                if (!"toString".equals(m.getName())) continue;
+                Class<?>[] params = m.getParameterTypes();
+                if (params.length != 1 || !params[0].isArray()) continue;
+                if (!"net.md_5.bungee.api.chat.BaseComponent".equals(params[0].getComponentType().getName())) continue;
+                Object json = m.invoke(null, value);
+                return json instanceof String ? (String) json : null;
+            }
+            return null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * 追加组件树上的点击事件，形如 {@code | click=RUN_COMMAND:/citem tp world 1.0 2.0 3.0}。
+     *
+     * <p>悬浮窗按钮的可点击性只存在于组件样式里，纯文本看不出，因此判读时必须把
+     * 动作与实际下发的命令一并留存。
+     */
+    private static void appendClicks(IChatComponent component, StringBuilder sb) {
+        ChatStyle style = component.getChatStyle();
+        ClickEvent click = style == null ? null : style.getChatClickEvent();
+        if (click != null) {
+            sb.append(" | click=").append(click.getAction()).append(':').append(click.getValue());
+        }
+        for (Object child : component.getSiblings()) {
+            if (child instanceof IChatComponent) {
+                appendClicks((IChatComponent) child, sb);
+            }
+        }
+    }
+
+    /**
+     * 读取判读缓冲（按时间先后）。
+     *
+     * @param limit 最多返回多少条（自末尾算起），小于等于 0 表示不限
+     * @param clear 读取后是否清空缓冲
+     */
+    public static List<String> takeChat(int limit, boolean clear) {
+        List<String> all = new ArrayList<String>(CHAT_STREAM);
+        if (clear) CHAT_STREAM.clear();
+        int from = (limit > 0 && all.size() > limit) ? all.size() - limit : 0;
+        return new ArrayList<String>(all.subList(from, all.size()));
+    }
+
     /** 列举在线假玩家 */
     public static List<String> list() {
         List<String> out = new ArrayList<String>();
@@ -287,6 +397,7 @@ public final class FakePlayerFactory {
     public static synchronized void reset() {
         BOTS.clear();
         CHAT_RESULTS.clear();
+        CHAT_STREAM.clear();
         FakePlayerActions.reset();
     }
 

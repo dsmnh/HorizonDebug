@@ -303,6 +303,16 @@ public final class ApiServer {
             for (String line : FakePlayerFactory.list()) items.add(line);
             return Json.obj("count", Integer.valueOf(FakePlayerFactory.count()), "items", items);
         }
+        if ("chat".equals(action)) {
+            Integer limit = Json.integer(args, "limit");
+            List<String> lines = FakePlayerFactory.takeChat(limit == null ? 40 : limit.intValue(),
+                    Json.bool(args, "clear", false));
+            return Json.obj("count", Integer.valueOf(lines.size()), "lines", lines);
+        }
+        if ("chatclear".equals(action)) {
+            FakePlayerFactory.takeChat(0, true);
+            return Json.obj("cleared", Boolean.TRUE);
+        }
         if ("say".equals(action)) {
             String text = Json.str(args, "text", null);
             if (text == null || text.isEmpty()) throw new ApiException("BAD_ARGS", "缺少 text");
