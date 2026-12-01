@@ -8,7 +8,10 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.world.ChunkPosition;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraft.util.ScreenShotHelper;
 import net.minecraft.util.Vec3;
 
@@ -18,6 +21,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * 客户端动作面：把调试脚本要的「挖、放、用、打、开界面、截图、观察」翻译成原版调用。
@@ -100,6 +104,96 @@ public final class ClientActions {
               .append(" dist=").append(fmt1(Math.sqrt(mc.thePlayer.getDistanceSqToEntity(e))));
         }
         return "ok: " + sb;
+    }
+
+    /**
+     * 观察范围内的方块实体，用于判断 GT 管道 / 机器是否已经「失效」。
+     *
+     * <p>GT 的 {@code BaseMetaPipeEntity} 在没有元机器实例时渲染成
+     * {@code Textures.BlockIcons.ERROR_RENDERING}（紫黑格），而判定条件
+     * {@code hasValidMetaTileEntity()} 只有服务端补发 {@code S35PacketUpdateTileEntity}
+     * 或区块重新加载才能恢复。这里把「方块声明有实体但区块里没有实体」与
+     * 「实体存在但元机器未绑定」两种情况分别计数，作为紫黑格的可读证据。</p>
+     */
+    public static String tiles(Minecraft mc, int radius) {
+        if (mc == null || mc.thePlayer == null || mc.theWorld == null) return "not-in-game";
+        int r = Math.max(1, Math.min(radius, 64));
+        EntityPlayer p = mc.thePlayer;
+        int bx = (int) Math.floor(p.posX);
+        int by = (int) Math.floor(p.posY);
+        int bz = (int) Math.floor(p.posZ);
+        StringBuilder sb = new StringBuilder();
+        sb.append("center=").append(bx).append(',').append(by).append(',').append(bz)
+          .append(" radius=").append(r);
+        int present = 0;
+        int valid = 0;
+        int unbound = 0;
+        int missing = 0;
+        List<String> lines = new ArrayList<String>();
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dy = -r; dy <= r; dy++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    int x = bx + dx;
+                    int y = by + dy;
+                    int z = bz + dz;
+                    if (y < 0 || y > 255) continue;
+                    if (!mc.theWorld.blockExists(x, y, z)) continue;
+                    net.minecraft.block.Block block = mc.theWorld.getBlock(x, y, z);
+                    if (block == null || block.isAir(mc.theWorld, x, y, z)) continue;
+                    int meta = mc.theWorld.getBlockMetadata(x, y, z);
+                    if (!block.hasTileEntity(meta)) continue;
+                    Chunk chunk = mc.theWorld.getChunkFromChunkCoords(x >> 4, z >> 4);
+                    Object te = chunk == null ? null
+                            : chunk.chunkTileEntityMap.get(new ChunkPosition(x & 15, y, z & 15));
+                    if (te == null) {
+                        missing++;
+                        lines.add("    " + x + ',' + y + ',' + z + ' ' + block.getUnlocalizedName()
+                                + " meta=" + meta + " te=missing");
+                        continue;
+                    }
+                    present++;
+                    String state = metaTileState(te);
+                    if ("valid".equals(state)) valid++;
+                    else if ("unbound".equals(state)) unbound++;
+                    lines.add("    " + x + ',' + y + ',' + z + ' ' + block.getUnlocalizedName()
+                            + " meta=" + meta + " te=" + te.getClass().getSimpleName() + " state=" + state);
+                }
+            }
+        }
+        sb.append("\n  tiles=").append(present).append(" valid=").append(valid)
+          .append(" unbound=").append(unbound).append(" missing=").append(missing);
+        int shown = 0;
+        for (String line : lines) {
+            if (shown >= 60) {
+                sb.append("\n    ...");
+                break;
+            }
+            sb.append('\n').append(line);
+            shown++;
+        }
+        return "ok: " + sb;
+    }
+
+    /**
+     * 读取 GT 方块实体的元机器绑定状态。
+     *
+     * <p>GT 未在编译期依赖里，这里按方法名反射：{@code hasValidMetaTileEntity()} 为真即已绑定，
+     * 有 {@code getMetaTileEntity()} 但返回空视为未绑定，两者都不存在则视为不适用。</p>
+     */
+    private static String metaTileState(Object te) {
+        try {
+            Method valid = findMethod(te.getClass(), new Class<?>[0], "hasValidMetaTileEntity", "func_000000_a");
+            if (valid != null) {
+                return Boolean.TRUE.equals(valid.invoke(te)) ? "valid" : "unbound";
+            }
+            Method get = findMethod(te.getClass(), new Class<?>[0], "getMetaTileEntity");
+            if (get != null) {
+                return get.invoke(te) == null ? "unbound" : "valid";
+            }
+        } catch (Throwable ignored) {
+            // 反射失败按不适用处理
+        }
+        return "n/a";
     }
 
     /** 截图到 dumps/horizondebug/shots/，返回文件绝对路径 */

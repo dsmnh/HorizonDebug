@@ -220,6 +220,10 @@ public final class ClientApi {
             Integer r = Json.integer(args, "radius");
             return detail(ClientActions.scan(mc, r == null ? 8 : r.intValue()));
         }
+        if ("tiles".equals(lower) || "tileentities".equals(lower)) {
+            Integer r = Json.integer(args, "radius");
+            return detail(ClientActions.tiles(mc, r == null ? 8 : r.intValue()));
+        }
         if ("shot".equals(lower) || "screenshot".equals(lower)) {
             return detail(ClientActions.shot(mc, Json.str(args, "name", null)));
         }
