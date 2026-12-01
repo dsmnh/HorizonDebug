@@ -192,8 +192,17 @@ op 一览：
 - 服务端假玩家：`bot.spawn`、`bot.despawn`、`bot.list`、`bot.spawnmany`（一次拉起
   `count` 个，参数 `prefix`/`count`/可选 `dim`/`x`/`y`/`z`）、`bot.op`/`bot.deop`、
   `bot.respawn`、`bot.say` 与全部 bot 动作。
+  `bot.mortal`（`on` 为真即允许受伤）临时解除假玩家的无敌，用于验证爆炸伤害与死亡路径。
   `bot.cmd` 会把命令的回显一并带回（`result.detail` 是首行，`result.lines` 是其余各行），
   所以能直接读到 `/gt chunks`、`/aemobile` 这类命令的输出，而不是只拿到一个返回码。
+- 世界观测与触发：`world.blocks`、`world.light`、`world.entities`、`world.meteors`、
+  `world.meteor`。
+  `world.blocks`（`dim`/x/y/z/`radius` ≤ 48/`limit` 默认 40）返回该立方体内的方块直方图
+  （`block` 为 `注册名:元数据`，按数量降序）与空气格数；`world.light` 逐层采样天空光与方块光；
+  `world.entities` 列出区域内实体（类型、名称、坐标、距离、血量）。
+  `world.meteors` 列出已注册的全部血魔法坠星（`id`/半径/成本/填充率/焦点物品）；
+  `world.meteor`（`dim`/x/y/z/`meteor` 或 `index`）在指定坐标触发一次落点，
+  `result.ms` 是 `createMeteorImpact` 的墙钟耗时，可直接用于落点开销的 A/B 对照。
 - 客户端：`ping`、`state`、`scan`（`radius` 1–32，默认 8）、`inv`、`keys`、`shot`、`screen`、
   `names`、`open`（`name` = `inventory`/`chat`/`pause`）、`click`、`clickat`、`close`、
   `events`（`count` 默认 20）、`events-clear`、`key`、`press`、`release`、`hotbar`、`look`、

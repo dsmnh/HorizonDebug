@@ -170,6 +170,9 @@ public final class ApiServer {
         if (op.startsWith("bot.")) {
             return botOp(server, op.substring(4), args);
         }
+        if (op.startsWith("world.")) {
+            return WorldOps.handle(server, op.substring(6), args);
+        }
         throw new ApiException("UNKNOWN_OP", "未知 op：" + op);
     }
 
@@ -308,6 +311,12 @@ public final class ApiServer {
             List<String> lines = FakePlayerFactory.takeChat(limit == null ? 40 : limit.intValue(),
                     Json.bool(args, "clear", false));
             return Json.obj("count", Integer.valueOf(lines.size()), "lines", lines);
+        }
+        if ("mortal".equals(action)) {
+            // 临时关掉无敌，用于验证爆炸伤害与击退；不影响其余假玩家
+            Boolean on = args.containsKey("on") ? Boolean.valueOf(Json.bool(args, "on", true)) : null;
+            return Json.obj("detail", FakePlayerFactory.setInvulnerable(name,
+                    on == null ? null : Boolean.valueOf(!on.booleanValue())));
         }
         if ("chatclear".equals(action)) {
             FakePlayerFactory.takeChat(0, true);

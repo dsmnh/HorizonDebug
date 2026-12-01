@@ -222,6 +222,25 @@ public final class FakePlayerFactory {
     }
 
     /**
+     * 临时改写单个假玩家的无敌状态（{@code null} 表示恢复为 {@code [bot] invulnerable} 的默认值）。
+     *
+     * <p>验证爆炸伤害、击退、血量回复等路径时，假玩家必须先能受伤；验证结束后
+     * 用 {@code null} 恢复，避免影响后续测试。
+     *
+     * @return {@code ok: ...} 或错误描述
+     */
+    public static synchronized String setInvulnerable(String name, Boolean invulnerable) {
+        Bot bot = BOTS.get(name.toLowerCase(Locale.ROOT));
+        if (bot == null) return "not-found: " + name;
+        boolean value = invulnerable == null
+                ? dev.dsmnh.horizon.debug.HorizonDebug.botInvulnerable
+                : invulnerable.booleanValue();
+        bot.player.capabilities.disableDamage = value;
+        bot.player.sendPlayerAbilities();
+        return "ok: " + bot.name + (value ? " 已恢复无敌" : " 已可受伤");
+    }
+
+    /**
      * 以假玩家身份发一条聊天或命令（走原版 C01 处理路径，与真实输入等价）。
      *
      * <p>投递到独立线程执行：Crucible 禁止在主线程触发 Bukkit 异步聊天事件。
