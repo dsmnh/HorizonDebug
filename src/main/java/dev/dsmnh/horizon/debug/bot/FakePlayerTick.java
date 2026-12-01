@@ -1,6 +1,7 @@
 package dev.dsmnh.horizon.debug.bot;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import dev.dsmnh.horizon.debug.api.Ae2fcOps;
 import dev.dsmnh.horizon.debug.api.ApiServer;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import org.apache.logging.log4j.LogManager;
@@ -24,6 +25,7 @@ public final class FakePlayerTick {
         if (event.phase != TickEvent.Phase.END) return;
         FakePlayerFactory.drainAll();
         ApiServer.drain(net.minecraft.server.MinecraftServer.getServer());
+        Ae2fcOps.onTick();
         List<String> results = FakePlayerFactory.takeChatResults();
         for (String line : results) {
             LOG.info("[HorizonDebug] bot chat {}", line);

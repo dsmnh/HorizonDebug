@@ -407,6 +407,18 @@ public final class FakePlayerFactory {
         return BOTS.containsKey(name.toLowerCase(Locale.ROOT));
     }
 
+    /** 按名称取假玩家实体，供 API 层构造容器；不存在返回 {@code null} */
+    public static EntityPlayerMP player(String name) {
+        Bot bot = find(name);
+        return bot == null ? null : bot.player;
+    }
+
+    /** 排空指定假玩家的出站队列并返回包数量；玩家不存在返回 -1 */
+    public static int drain(String name) {
+        Bot bot = find(name);
+        return bot == null ? -1 : bot.drain();
+    }
+
     /** 按名称（大小写不敏感）取假玩家；不存在返回 {@code null} */
     static Bot find(String name) {
         return name == null ? null : BOTS.get(name.toLowerCase(Locale.ROOT));
