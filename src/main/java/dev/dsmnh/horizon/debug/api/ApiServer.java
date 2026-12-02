@@ -173,9 +173,6 @@ public final class ApiServer {
         if (op.startsWith("world.")) {
             return WorldOps.handle(server, op.substring(6), args);
         }
-        if (op.startsWith("ae2fc.")) {
-            return Ae2fcOps.handle(server, op.substring(6), args);
-        }
         throw new ApiException("UNKNOWN_OP", "未知 op：" + op);
     }
 
