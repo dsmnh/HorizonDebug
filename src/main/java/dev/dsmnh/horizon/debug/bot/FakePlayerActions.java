@@ -88,11 +88,14 @@ public final class FakePlayerActions {
             if ("use".equals(action)) return use(bot, args);
             if ("attack".equals(action)) return attack(bot, args);
             if ("give".equals(action)) return give(bot, args);
+            if ("gear".equals(action)) return gear(bot, args);
             if ("cmd".equals(action)) return command(bot, args);
             if ("op".equals(action) || "deop".equals(action)) {
                 return FakePlayerFactory.setOp(MinecraftServer.getServer(), name, "op".equals(action));
             }
             if ("respawn".equals(action)) return respawn(bot);
+            String ext = BotExtOps.handle(action, bot, args);
+            if (ext != null) return ext;
         } catch (Throwable t) {
             return "internal: " + describe(t);
         }
@@ -318,6 +321,46 @@ public final class FakePlayerActions {
         return "ok: " + bot.name + " 攻击 " + target.getCommandSenderName()
                 + " hp=" + round(target instanceof EntityPlayer
                 ? ((EntityPlayer) target).getHealth() : 0.0D);
+    }
+
+/**
+     * 把物品直接放入星系装备槽位（0 面罩 1 宇航服 2/3 氧气罐 4 降落伞 5 频率模块 6-9 热能护甲）。
+     * <p>
+     * 正常穿戴需要客户端发穿戴包，假玩家没有客户端，因此这里直接改写
+     * GCPlayerStats.extendedInventory.inventoryStacks，用于验证 PlayerDataSQL
+     * 的星系模块能否把已穿戴的装备序列化落库。
+     * </p>
+     */
+    private static String gear(FakePlayerFactory.Bot bot, String[] args) {
+        if (args.length < 3) return "usage: bot gear <name> <槽位> <物品id|empty> [数量] [meta]";
+        int slot = (int) parseDouble(args[1]);
+        if (slot < 0 || slot > 9) return "bad-slot: 槽位应为 0-9";
+
+        try {
+            Class<?> statsClazz = Class.forName(
+                    "micdoodle8.mods.galacticraft.core.entities.player.GCPlayerStats");
+            Object stats = statsClazz.getMethod("get", EntityPlayerMP.class).invoke(null, bot.player);
+            if (stats == null) return "not-found: GCPlayerStats";
+
+            Object extInv = statsClazz.getField("extendedInventory").get(stats);
+            java.lang.reflect.Field stacksField = extInv.getClass().getField("inventoryStacks");
+            ItemStack[] stacks = (ItemStack[]) stacksField.get(extInv);
+
+            if ("empty".equalsIgnoreCase(args[2])) {
+                stacks[slot] = null;
+            } else {
+                Object obj = Item.itemRegistry.getObject(args[2]);
+                if (!(obj instanceof Item)) return "not-found: 物品 " + args[2];
+                int count = args.length >= 4 ? (int) parseDouble(args[3]) : 1;
+                int meta = args.length >= 5 ? (int) parseDouble(args[4]) : 0;
+                stacks[slot] = new ItemStack((Item) obj, Math.max(1, count), meta);
+            }
+
+            return "ok: " + bot.name + " 槽位" + slot + "="
+                    + (stacks[slot] == null ? "空" : itemText(stacks[slot]));
+        } catch (Throwable t) {
+            return "internal: " + describe(t);
+        }
     }
 
     private static String give(FakePlayerFactory.Bot bot, String[] args) {

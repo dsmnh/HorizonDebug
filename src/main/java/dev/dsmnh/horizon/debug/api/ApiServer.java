@@ -173,7 +173,46 @@ public final class ApiServer {
         if (op.startsWith("world.")) {
             return WorldOps.handle(server, op.substring(6), args);
         }
+        if ("item.find".equals(op)) {
+            return itemFind(args);
+        }
+        if (op.startsWith("mod.") || op.startsWith("system.")) {
+            String action = op.startsWith("mod.") ? op.substring(4) : op.substring(7);
+            return SystemOps.handle(server, action, args);
+        }
+        // server.* 既承载原有观测 op，也承载 SystemOps 的插件 / 控制台 / 字典查询，
+        // 因此先按已知 op 名精确匹配，未命中的再交给 SystemOps。
+        if (op.startsWith("server.")) {
+            String action = op.substring(7);
+            if ("plugins".equals(action) || "bukkit".equals(action) || "cmd".equals(action)
+                    || "command".equals(action) || "gc".equals(action) || "mods".equals(action)) {
+                return SystemOps.handle(server, action, args);
+            }
+        }
+        if (op.startsWith("pds.")) {
+            return PdsOps.handle(server, op.substring(4), args);
+        }
         throw new ApiException("UNKNOWN_OP", "未知 op：" + op);
+    }
+
+    /** 临时探针：按关键字查物品注册名与数字 ID */
+    private static Object itemFind(Map<String, Object> args) {
+        String kw = String.valueOf(args.get("q") == null ? "" : args.get("q")).toLowerCase(java.util.Locale.ROOT);
+        List<Object> hits = new ArrayList<Object>();
+        for (Object key : net.minecraft.item.Item.itemRegistry.getKeys()) {
+            String k = String.valueOf(key);
+            if (kw.isEmpty() || k.toLowerCase(java.util.Locale.ROOT).contains(kw)) {
+                Object item = net.minecraft.item.Item.itemRegistry.getObject(k);
+                if (item instanceof net.minecraft.item.Item) {
+                    hits.add(Json.obj(
+                            "key", k,
+                            "id", Integer.valueOf(net.minecraft.item.Item.getIdFromItem((net.minecraft.item.Item) item)),
+                            "name", ((net.minecraft.item.Item) item).getUnlocalizedName()));
+                }
+                if (hits.size() >= 60) break;
+            }
+        }
+        return Json.obj("query", kw, "count", Integer.valueOf(hits.size()), "items", hits);
     }
 
     // ------------------------------------------------------------ 观测类 op
@@ -365,6 +404,56 @@ public final class ApiServer {
             argv.add(item);
             addNum(argv, args, "count");
             addNum(argv, args, "meta");
+        } else if ("gear".equals(action)) {
+            addNum(argv, args, "slot");
+            String item = Json.str(args, "item", null);
+            if (item == null) throw new ApiException("BAD_ARGS", "缺少 item");
+            argv.add(item);
+            addNum(argv, args, "count");
+            addNum(argv, args, "meta");
+        } else if ("extprop".equals(action)) {
+            addStr(argv, args, "prop");
+            addStr(argv, args, "path");
+            addStr(argv, args, "value");
+        } else if ("data".equals(action)) {
+            String only = Json.str(args, "prop", null);
+            if (only != null) argv.add(only);
+            else if (Json.bool(args, "full", false)) argv.add("full");
+        } else if ("nbt".equals(action)) {
+            addStr(argv, args, "path");
+        } else if ("attr".equals(action)) {
+            // 不给属性名时列全部，与 bot.attr name=1 attr='*' 等价
+            String attribute = Json.str(args, "attr", "*");
+            argv.add(attribute == null || attribute.isEmpty() ? "*" : attribute);
+            addStr(argv, args, "value");
+        } else if ("effect".equals(action)) {
+            // 子命令缺省为 list，这样只写 bot.effect 就能看当前药水；
+            // id/秒/等级按位置传入，缺项用 - 占位，否则后面的值会前移
+            argv.add(Json.str(args, "sub", "list"));
+            String potion = Json.str(args, "id", Json.str(args, "potion", null));
+            argv.add(potion == null || potion.isEmpty() ? "-" : potion);
+            argv.add(slot(args, "seconds"));
+            argv.add(slot(args, "amplifier"));
+        } else if ("drop".equals(action)) {
+            addStr(argv, args, "mode");
+        } else if ("pickup".equals(action)) {
+            addNum(argv, args, "radius");
+        } else if ("achieve".equals(action)) {
+            // 统计 id 可能是数字 id，也可能是成就名，按字符串传，缺项用 - 占位
+            String stat = Json.str(args, "id", Json.str(args, "stat", null));
+            argv.add(stat == null || stat.isEmpty() ? "-" : stat);
+            argv.add(slot(args, "amount"));
+        } else if ("heal".equals(action)) {
+            // 六个槽位按顺序传入，缺哪个用 - 占位，否则后面的值会前移
+            argv.add(slot(args, "hp"));
+            argv.add(slot(args, "food"));
+            argv.add(slot(args, "level"));
+            argv.add(slot(args, "mode"));
+            argv.add(slot(args, "fly"));
+            argv.add(slot(args, "fire"));
+        } else if ("damage".equals(action)) {
+            argv.add(slot(args, "amount"));
+            argcType(argv, args);
         } else if ("sneak".equals(action) || "sprint".equals(action)) {
             if (args.containsKey("on")) argv.add(Json.bool(args, "on", true) ? "on" : "off");
         } else if ("cmd".equals(action)) {
@@ -386,6 +475,29 @@ public final class ApiServer {
             if (!one.isEmpty()) lines.add(one);
         }
         return Json.obj("detail", parts[0].length() > 4 ? parts[0].substring(4) : "", "lines", lines);
+    }
+
+    /** 取一个槽位的文本值，缺省时返回占位符 {@code -}，用于位置固定的参数表 */
+    private static String slot(Map<String, Object> args, String key) {
+        Double num = Json.num(args, key);
+        if (num != null) {
+            double v = num.doubleValue();
+            return v == Math.rint(v) && !Double.isInfinite(v) ? String.valueOf((long) v) : String.valueOf(v);
+        }
+        String text = Json.str(args, key, null);
+        return text == null || text.isEmpty() ? "-" : text;
+    }
+
+    private static void argcType(List<String> argv, Map<String, Object> args) {
+        String type = Json.str(args, "type", null);
+        if (type != null && !type.isEmpty()) argv.add(type);
+    }
+
+    /** 追加一个字符串参数：缺省或空串时不占位，避免后续参数错位 */
+    private static void addStr(List<String> argv, Map<String, Object> args, String key) {
+        String v = Json.str(args, key, null);
+        if (v == null || v.isEmpty()) return;
+        argv.add(v);
     }
 
     private static void addNum(List<String> argv, Map<String, Object> args, String key) {

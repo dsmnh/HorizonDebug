@@ -318,6 +318,21 @@ public final class ClientApi {
             return fromResult(ClientActions.clickAt(mc, x.intValue(), y.intValue(),
                     button == null ? 0 : button.intValue()));
         }
+        if ("container".equals(lower)) return fromResult(ClientInspect.container(mc));
+        if ("slot".equals(lower)) {
+            Integer index = Json.integer(args, "slot");
+            if (index == null) index = Json.integer(args, "index");
+            return fromResult(ClientInspect.slot(mc, index, Json.str(args, "item", null),
+                    Json.integer(args, "count"), Json.integer(args, "meta")));
+        }
+        if ("hover".equals(lower)) {
+            return fromResult(ClientInspect.hover(mc, Json.integer(args, "x"), Json.integer(args, "y")));
+        }
+        if ("tab".equals(lower) || "playerlist".equals(lower)) return fromResult(ClientInspect.tab(mc));
+        if ("scoreboard".equals(lower) || "board".equals(lower)) {
+            return fromResult(ClientInspect.scoreboard(mc));
+        }
+        if ("hand".equals(lower)) return fromResult(ClientInspect.hand(mc));
         if ("close".equals(lower)) return fromResult(ClientActions.closeScreen(mc));
         if ("chat".equals(lower)) {
             String text = Json.str(args, "text", "");

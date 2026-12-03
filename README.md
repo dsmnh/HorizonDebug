@@ -212,6 +212,23 @@ op 一览：
   返回最近若干条聊天（纯文本），`chatjson` 多带一份原始 JSON 组件，二者都只读
   客户端本地缓存（上限 120 条），不依赖服务端。
 
+- 假玩家数据面（读写玩家身上挂着的数据，验证跨服同步的主要手段）：
+  `bot.extprops`（列出全部 Forge 扩展属性）、`bot.extprop`（按 `prop`+`path` 读写任意
+  扩展属性，`path` 支持 `a.b[0].c`，省略 `value` 为读）、`bot.data`（每个属性按模组
+  自身 `saveNBTData` 的字节数，`full` 附完整 SNBT）、`bot.nbt`（读 `ForgeData` 树）、
+  `bot.attr`（读改实体属性，省略 `attr` 列全部）、`bot.effect`（药水增删查，`id` 可用
+  数字或药水名）、`bot.heal`（`hp`/`food`/`level`/`mode`/`fly`/`fire` 六槽可选）、
+  `bot.damage`、`bot.drop`、`bot.pickup`、`bot.achieve`。
+- 世界与系统：`world.set`/`world.fill`、`world.tile`、`world.container`、`world.explode`、
+  `world.time`、`world.weather`、`world.chunk`、`world.spawn`、`world.kill`；
+  `mod.list`、`mod.config`、`system.item`/`system.block`/`system.entity`、`system.gc`、
+  `server.plugins`、`server.cmd`。
+- PlayerDataSQL：`pds.models`、`pds.rows`（直接查库读全部行）、`pds.dump`、`pds.live`、
+  `pds.save`、`pds.load`。
+- 客户端界面读数：`container`（当前打开的容器逐槽位）、`slot`（单个槽位）、
+  `hover`（准星或悬停处物品与提示）、`tab`/`playerlist`（TAB 列表与延迟）、
+  `scoreboard`/`board`（侧边栏计分板）、`hand`（手持物品含 NBT）。
+
 动作脚本为时间轴数组，每步只允许一个动作键（`at` 除外），`at` 为相对毫秒：
 
 ```json
@@ -384,6 +401,19 @@ python tools/hperf.py --bots 10 --threshold 5 --json
 gtnh1 实测（2026-11-20）：基线 MSPT 1.956 / TPS 20.00 → 10 个假玩家加载后 2.708 / TPS 20.00，
 增量 0.752 mspt，判定通过。`--warmup` 控制拉起后等待秒数，`--samples`/`--interval` 控制采样密度；
 `ticks` 不足 20 的早启动窗口会被自动跳过，避免把刚重置的统计窗口算进均值。
+
+## 维护口径：功能只增不减
+
+调试能力按「只增不减」维护：
+
+- 已实测可用的 op 一律保留，不因当前用不上、命名不满意或实现不优雅而删除或回退；
+- 新增能力以叠加方式进行，改变既有 op 的参数语义时必须同时保留旧写法；
+- 新能力在 gtnh1 与 gtnh2 实测通过后立即提交并推送，不攒批次；测试未通过只留本地；
+- 某个新 op 实测不通时修到通为止；确属环境缺失（例如依赖未安装的模组）则在文档写明
+  前置条件，op 本身保留。
+
+新增 op 必须同步三处：本文件 op 一览、`doc/程序结构.md` 的类职责、
+`GTNHMobelProject/doc/HorizonDebug使用说明.md` §8 速查表。
 
 ## 上线约束
 
